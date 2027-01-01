@@ -13,6 +13,7 @@ draw=ImageDraw.Draw(im,'RGBA')
 im.resize((1632,832)).save('public/map.jpg',quality=94)
 if len(sys.argv)==2:quit()
 import osmium
+from footprints import metadata, unique_buildings
 cells=collections.defaultdict(list)
 mask=Image.new('L',(3264,1664))
 paint=ImageDraw.Draw(mask)
@@ -40,9 +41,9 @@ class Extract(osmium.SimpleHandler):
    x,z=round(m*c-n*s),round(m*s+n*c)
    l,d=round(max(X)-min(X)),round(max(Z)-min(Z))
    if 2<min(l,d) and max(l,d)<240:
-    try:f=int(t.get('building:levels',0))
-    except:f=0
-    add(x,z,[0,x,z,l,d,round(angle,3),min(45,max(0,f))])
+    try:f=int(t.get('building:levels','0'))
+    except ValueError:f=0
+    add(x,z,[0,x,z,l,d,round(angle,3),min(45,max(0,f)),metadata(t,a,x,z)])
   elif r or pier:
    size=9 if pier else {'motorway':15,'trunk':13,'primary':12,'secondary':10,'tertiary':8,'residential':5,'service':4,'unclassified':5,'living_street':4,'track':3,'path':2,'footway':2,'cycleway':2}.get(r,0)
    if not size:return
@@ -58,6 +59,7 @@ class Extract(osmium.SimpleHandler):
    if val:paint.polygon([(x/26,z/31) for x,z in a],val)
 Extract().apply_file(sys.argv[2],locations=True,idx='flex_mem')
 im.resize((1632,832)).save('public/map.jpg',quality=94)
+for k in cells: cells[k]=unique_buildings(cells[k])
 print(len(cells),collections.Counter(a[0] for cell in cells.values() for a in cell))
 with gzip.open('public/land.gz','wb') as f:f.write(mask.tobytes())
 with gzip.open('public/osm.gz','wt') as f:json.dump(cells,f,separators=(',',':'))

@@ -135,11 +135,16 @@ export function setup(r, space, dry) {
   }
   for (const p of r.players) {
     const pos = p.landing
-    crate({ ...pos, y: height(pos.x, pos.z) }, p.main)
+    const side = { x: pos.x + Math.cos(p.yaw) * 1.28, z: pos.z + Math.sin(p.yaw) * 1.28 }
+    const drop = height(side.x, side.z) > 0 && !space.blocked(side.x, side.z) ? side : pos
+    crate({ ...drop, y: height(drop.x, drop.z) }, p.main)
   }
   const radius = r.mode === 0 ? 380 : 110
   for (const b of space.nearby(r.region.x, r.region.z, radius)) {
-    if (b.access && dist(b, r.region) < radius && n < 125) crate({ ...point(b, 0, 0.4), y: b.y })
+    if (b.access && dist(b, r.region) < radius && n < 125) {
+      const a = point(b, 0, 0.4)
+      if (inside(b, a.x, a.z, -0.4)) crate({ ...a, y: b.y })
+    }
   }
   for (let i = 0; i < (r.mode === 0 ? 65 : 14); i++) {
     const a = i * 2.4,
