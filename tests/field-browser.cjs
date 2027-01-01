@@ -22,7 +22,7 @@ const url = process.env.GAME_URL || 'http://127.0.0.1:3000'
         errors.push(e.text())
       }
     })
-    page.setDefaultTimeout(90000)
+    page.setDefaultTimeout(180000)
     await page.addInitScript(
       (q) => {
         localStorage.jeju = JSON.stringify({ quality: q })
@@ -65,7 +65,55 @@ const url = process.env.GAME_URL || 'http://127.0.0.1:3000'
       await page.screenshot({ path: dir + '/' + name + '.jpg', quality: 93 })
       console.log(name)
     }
+    if (process.env.PORTRAIT) {
+      const data = await page.evaluate(async () => {
+        const T = await import('/three.js'),
+          { soldier } = await import('/models.js')
+        await (
+          await import('/models.js')
+        ).dressed
+        const scene = new T.Scene(),
+          cam = new T.OrthographicCamera(-2.75, 2.75, 1.12, -1.12, 0.01, 25)
+        cam.position.set(0, 1.22, 5)
+        cam.lookAt(0, 0.93, 0)
+        const renderer = new T.WebGLRenderer({ antialias: true })
+        renderer.setSize(1815, 740)
+        scene.background = new T.Color(0xc4ced2)
+        const hemi = new T.HemisphereLight(0xfffcf4, 0xa5b3bc, 2.3)
+        const sun = new T.DirectionalLight(0xffeee0, 2.5)
+        sun.position.set(-3, 5, 3)
+        scene.add(hemi, sun)
+        for (let i = 0; i < 4; i++) {
+          const o = soldier()
+          o.pose(
+            {
+              yaw: [2.71, 1.32, -0.5, 2.06][i],
+              pitch: 0,
+              gun: 0,
+              vy: 0,
+              gear: { bag: i === 2 || i === 3, grip: i === 1, vest: i !== 3, stock: i === 0 },
+              ads: i === 1,
+              low: i === 3,
+              wait: 0,
+            },
+            0,
+            false
+          )
+          o.root.position.x = [-2.27, -1.06, 0.47, 1.73][i]
+          scene.add(o.root)
+        }
+        renderer.render(scene, cam)
+        return renderer.domElement.toDataURL('image/png').split(',')[1]
+      })
+      fs.writeFileSync(dir + '/JEJU-operator.png', Buffer.from(data, 'base64'))
+      console.log('rendered character views')
+      assert.deepEqual(errors, [])
+      if (!process.env.FLEET) return
+    }
     if (process.env.FLEET) {
+      await page.evaluate(async () =>
+        Promise.all([(await import('/models.js')).dressed, (await import('/cockpit.js')).cabinReady])
+      )
       const sheet = await page.evaluate(async () => {
         const T = await import('/three.js'),
           { buildDrone, buildVehicle } = await import('/mobility.js')
@@ -146,13 +194,55 @@ const url = process.env.GAME_URL || 'http://127.0.0.1:3000'
       return
     }
     await click('map')
-    await click('region/12')
+    await click(process.env.TERMINAL ? 'region/13' : 'region/12')
     await page.getByRole('button', { name: /Confirm region/i }).dispatchEvent('click')
     await click('modes')
     await click('mode/5')
     await click('quick')
     await wait(() => window.snapshot?.phase === 'active' && window.draw !== undefined)
     console.log('Ready')
+    if (process.env.TERMINAL) {
+      assert.equal(await page.evaluate(() => snapshot.self.port), 1)
+      await shot('terminal')
+      assert.deepEqual(errors, [])
+      return
+    }
+    if (process.env.DETAIL) {
+      await press('v')
+      await page.evaluate(() =>
+        window.dispatchEvent(new MouseEvent('mousemove', { buttons: 2, movementX: 0, movementY: 112 }))
+      )
+      await page.evaluate(() => draw())
+      await shot('third')
+      await press('Tab')
+      await op('apply', 'bag')
+      await wait(() => snapshot.self.gear.bag)
+      await press('Tab')
+      await page.keyboard.down('c')
+      await wait(() => me.low)
+      await shot('loaded')
+      await page.keyboard.up('c')
+      await press('v')
+      for (const id of [0, 15, 22, 24]) {
+        await press('t')
+        await op('category', id === 0 ? 0 : 1)
+        await op('vehicle', id)
+        await wait(() => me.car)
+        await press('v')
+        await shot('driver' + id)
+        await press('e')
+        await wait(() => !me.car)
+      }
+      await press('m')
+      await click('region/0')
+      await wait(() => me.z > 15000)
+      await page.evaluate(() => draw())
+      await page.waitForTimeout(1200)
+      await press('v')
+      await shot('seongsan')
+      assert.deepEqual(errors, [])
+      return
+    }
     await shot('port')
     await press('Tab')
     await op('apply', 'optic')

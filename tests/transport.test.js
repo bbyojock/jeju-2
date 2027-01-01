@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { gunzipSync } from 'node:zlib'
 import { readFileSync } from 'node:fs'
-import { setGeo, height, dist, regions } from '../public/shared.js'
+import { setGeo, height, dist, regions, inside } from '../public/shared.js'
 import { fleet, drones, ports } from '../public/catalog.js'
 import { spatial, design, houseHit, openings, point, floorAt } from '../public/space.js'
 import { vehicles, vehicleAction, leaveSeat, toggleDrone, flyDrone } from '../transport.js'
@@ -158,6 +158,14 @@ test('Cheonjin terminal door and glass interaction change the shared collision s
   const [p, r] = create(ports[1])
   const b = space.nearby(p.x, p.z).find((o) => o.x === 81582)
   r.loot = []
+  // The first pair of pier posts used to intersect the Cheonjin terminal.
+  const [x, z] = [81429, 12081]
+  const angle = Math.atan2(z - ports[1].z, x - ports[1].x)
+  for (const s of [-1, 1]) {
+    const X = ports[1].x - Math.sin(angle) * 2 * s,
+      Z = ports[1].z + Math.cos(angle) * 2 * s
+    assert.equal(r.space.blocked(X, Z, b.y + 2.7, {}, true), houseHit(b, X, Z, b.y + 2.7, {}, true))
+  }
   for (const target of openings(b).slice(0, 2)) {
     Object.assign(p, point(b, target.u, target.v + 1.25), { y: b.y })
     const y = b.y + (target.kind === 'door' ? 0 : 1.5)
@@ -166,4 +174,53 @@ test('Cheonjin terminal door and glass interaction change the shared collision s
     assert.ok(r.open[target.key])
     assert.ok(!r.space.blocked(target.x, target.z, y, r.open))
   }
+})
+test('concave footprint leaves its courtyard open and shares door planes with collision', () => {
+  const { x, z } = regions[2]
+  const outline = [
+    [-8, -6],
+    [8, -6],
+    [8, 0],
+    [1, 0],
+    [1, 6],
+    [-8, 6],
+  ]
+  const row = [0, x, z, 16, 12, 0, 2, { outline }]
+  const b = design(row)
+  assert.equal(b.edges.length, 6)
+  assert.equal(b.access, true)
+  assert.equal(inside(b, x + 5, z + 4, 0), false)
+  assert.equal(inside(b, x - 5, z + 4, 0), true)
+  assert.equal(inside(b, x + 1.15, z + 4, 0.2), true)
+  assert.equal(inside(b, x + 1.15, z + 4, 0), false)
+  assert.ok(!houseHit(b, x + 5, z + 4, b.y))
+  assert.equal(openings(b).filter((o) => o.kind === 'door').length, 2)
+  for (const o of openings(b)) {
+    const y = b.y + 1.22
+    assert.equal(houseHit(b, o.x, o.z, y, {}, true), true)
+    assert.equal(houseHit(b, o.x, o.z, y, { [o.key]: true }, true), false)
+    assert.equal(houseHit(b, o.x, o.z, y + 3.25, { [o.key]: true }, true), true)
+  }
+})
+test('bundled buildings retain outlines, use types, explicit levels and roof tags', () => {
+  let contours = 0,
+    floors = 0,
+    types = 0,
+    roofs = 0,
+    complex = 0
+  for (const rows of Object.values(cells))
+    for (const r of rows) {
+      if (r[0] || !r[7]?.outline) continue
+      const b = design(r)
+      contours++
+      if (b.edges) complex++
+      if (r[6]) {
+        floors++
+        assert.equal(b.levels, r[6])
+      }
+      if (b.meta.type) types++
+      if (b.meta.roof) roofs++
+    }
+  console.log({ contours, floors, types, roofs, complex })
+  assert.ok(contours > 24000 && complex > 8000 && floors > 1500 && types > 7000 && roofs > 200)
 })
