@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JEJU — Island Warfare</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="preload" href="/cover.png" as="image" />
+  </head>
+  <body>
+    <div id="backdrop"></div>
+    <canvas id="world" hidden></canvas>
+    <div id="hud" hidden></div>
+    <div id="menu">
+      <header>
+        <svg class="logo" viewBox="0 0 60 52" fill="currentColor">
+          <path d="M0 36 18 6l5 9-13 21zm14 0 16-29 16 29H35l-5-10-6 10zm36 0L37 15l5-9 18 30z" />
+          <path fill="var(--amber)" d="M9 40h42L30 50z" />
+        </svg>
+        <nav id="nav"></nav>
+        <div class="space"></div>
+        <button id="audio" title="Toggle audio" data-do="sound"></button>
+        <button title="Settings" data-do="settings"><i data-lucide="settings"></i></button>
+        <span class="divider"></span>
+        <button id="profile" data-do="profile"></button>
+      </header>
+      <main>
+        <div class="brand">
+          <h1>JEJU</h1>
+          <div class="tag">ISLAND WARFARE</div>
+        </div>
+        <section id="deploy"></section>
+      </main>
+      <aside>
+        <i data-lucide="map-pin"></i>
+        <div>SEONGSAN ILCHULBONG<small>33°27′31″ N &nbsp; 126°56′32″ E</small></div>
+      </aside>
+      <footer>
+        <span id="live"></span><span class="space"></span
+        ><button data-do="full"><i data-lucide="maximize"></i> Fullscreen</button
+        ><span class="divider"></span>V2.0.0
+      </footer>
+    </div>
+    <div id="overlay" hidden></div>
+    <div id="toast" hidden></div>
+    <script src="/icons.js"></script>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
