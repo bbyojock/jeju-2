@@ -12,12 +12,13 @@ const walks = ports.map((p, i) => {
     d = Math.hypot(p.x - x, p.z - z)
   return [4, p.x, p.z, x + ((p.x - x) * 14) / d, z + ((p.z - z) * 14) / d, 4.5]
 })
-const fittings = walks.map(([, x, z, u, v]) => {
+const fittings = walks.map(([, x, z, u, v], i) => {
   const angle = Math.atan2(v - z, u - x),
     c = Math.cos(angle),
     s = Math.sin(angle),
     points = []
   for (let d = 0; d < Math.hypot(u - x, v - z); d += 12) {
+    if (d < ports[i].pierStart) continue
     for (const side of [-1, 1])
       points.push([
         x + c * d - 2 * s * side,
@@ -26,12 +27,19 @@ const fittings = walks.map(([, x, z, u, v]) => {
       ])
   }
   if (x === ports[0].x)
-    for (const side of [-1, 1]) points.push([x + c * 13 + side * 3.94, z + s * 13, 4.66])
+    for (const side of [-1, 1])
+      points.push([x + c * 13 - s * side * 3.94, z + s * 13 + c * side * 3.94, 4.66])
   return points
 })
 export function wharf(x, z) {
   if (x < 79500 || z > 14500 || z < 11500) return false
-  return walks.some((r) => segmentDistance(x, z, r) < 2.25)
+  return walks.some((r, i) => {
+    const [, u, v, X, Z] = r
+    return (
+      (x - u) * (X - u) + (z - v) * (Z - v) >= (ports[i].pierStart - 1.5) * Math.hypot(X - u, Z - v) &&
+      segmentDistance(x, z, r) < 2.25
+    )
+  })
 }
 export function harborGround(x, z) {
   return (
@@ -43,22 +51,107 @@ export function harborGround(x, z) {
 }
 export const point = (b, u, v) => ({ x: b.x + b.c * u - b.s * v, z: b.z + b.s * u + b.c * v })
 export const local = (b, x, z) => [(x - b.x) * b.c + (z - b.z) * b.s, (z - b.z) * b.c - (x - b.x) * b.s]
+// Work in world metres for both the wall mesh and server-side collision.
+function footprint(b) {
+  const ring = b.meta?.outline
+  if (!ring?.length) return
+  let area = 0
+  for (let i = 0; i < ring.length; i++) {
+    const [x, z] = ring[i],
+      [u, v] = ring[(i + 1) % ring.length]
+    area += x * v - z * u
+  }
+  // The source vertices are rounded to metres. Keep near-rectangles square.
+  if (Math.abs(area) < 2 || (ring.length === 4 && Math.abs(area) >= 1.82 * b.w * b.d)) return
+  const pts = area > 0 ? ring.slice().reverse() : ring
+  b.radius = Math.hypot(b.w, b.d) / 2 + 2
+  b.edges = []
+  for (let i = 0; i < pts.length; i++) {
+    const [x, z] = pts[i],
+      [u, v] = pts[(i + 1) % pts.length]
+    const dx = u - x,
+      dz = v - z,
+      len = Math.hypot(dx, dz)
+    if (!len) continue
+    b.edges.push({
+      x: x + b.x,
+      z: z + b.z,
+      endZ: v + b.z,
+      dx,
+      dz,
+      len,
+      angle: Math.atan2(dz, dx),
+      c: dx / len,
+      s: dz / len,
+      holes: [],
+    })
+  }
+  if (!b.access) return
+  const sides = b.edges
+    .filter((e) => e.len >= 3.6)
+    .sort((a, c) => c.len - a.len)
+    .slice(0, 2)
+  b.access = sides.length > 0
+  b.holes = []
+  for (const [n, e] of sides.entries()) {
+    for (const i of e.len >= 6 ? [-1, 0, 1] : [0]) {
+      const along = e.len * (0.5 + 0.31 * i),
+        x = e.x + e.c * along,
+        z = e.z + e.s * along
+      const [u, v] = local(b, x, z)
+      const o = {
+        x,
+        z,
+        u,
+        v,
+        along,
+        key: b.id + '_e' + n + '_' + i,
+        kind: i ? 'window' : 'door',
+        w: i ? 1.55 : 1.75,
+      }
+      e.holes.push(o)
+      b.holes.push(o)
+    }
+  }
+}
+function fits(b, u, v, w, d) {
+  for (const a of [-0.5, 0, 0.5])
+    for (const c of [-0.5, 0, 0.5]) {
+      const p = point(b, u + w * a, v + d * c)
+      if (!inside(b, p.x, p.z, -0.14)) return false
+    }
+  return true
+}
 export function design(row) {
   const b = structure(row)
   b.id = b.x + '_' + b.z
   b.access = b.w >= 6 && b.d >= 5 && b.w < 85 && b.d < 65 && b.y > 0
+  footprint(b)
   if (b.access) {
     let a = point(b, 0, b.d / 2),
       z = point(b, 0, -b.d / 2)
     b.y = Math.max(b.y, height(a.x, a.z), height(z.x, z.z)) + 0.12
+    if (b.edges) {
+      for (const o of b.holes) if (o.kind === 'door') b.y = Math.max(b.y, height(o.x, o.z) + 0.12)
+      for (const o of b.holes) o.y = b.y
+    }
     b.floors = b.levels > 1 && b.w >= 8 && b.d >= 7 ? Math.min(4, b.levels) : 1
     b.stair = -b.d / 2 + 1.28
     b.run = Math.min(5, b.w - 3)
+    if (b.edges) {
+      if (b.floors > 1 && !fits(b, 0, b.stair, b.run + 2, 1.85)) b.floors = 1
+      b.items = furniture(b).filter(
+        ([u, v, w, d]) =>
+          fits(b, u, v, w, d) &&
+          b.holes.every((o) => Math.abs(o.u - u) > w / 2 + 1 || Math.abs(o.v - v) > d / 2 + 1)
+      )
+    }
   }
   return b
 }
 export function openings(b) {
   if (!b.access) return []
+  if (b.edges) return b.holes
   let out = []
   for (const sign of [1, -1]) {
     const v = (sign * b.d) / 2
@@ -78,6 +171,7 @@ export function openings(b) {
   return out
 }
 export function furniture(b) {
+  if (b.items) return b.items
   const w = b.w / 2,
     d = b.d / 2
   const items = [
@@ -100,18 +194,36 @@ export function floorAt(b, u, v, y) {
   return b.y + k * 3.25
 }
 export function houseHit(b, x, z, y, state = {}, ray = false, pad = ray ? 0.05 : 0.33) {
-  if (!inside(b, x, z, pad) || y > b.y + b.h) return false
+  if (!inside(b, x, z, pad + 0.1) || y > b.y + b.h) return false
   if (!b.access || pad > 0.6) return true
   const [u, v] = local(b, x, z),
     h = y - b.y,
     W = b.w / 2,
     D = b.d / 2
-  if (Math.abs(u) > W - pad - 0.09) return true
-  if (Math.abs(v) > D - pad - 0.09) {
-    const i = Math.round(u / (b.w * 0.31))
-    if (Math.abs(i) > 1 || Math.abs(u - i * b.w * 0.31) > (i ? 0.775 : 0.875) - pad) return true
-    const id = b.id + '_' + Math.sign(v) + '_' + i
-    return !state[id] || h > 2.29 || (i !== 0 && (ray ? h < 0.88 : h < 0.6)) || (ray && h < 0)
+  if (b.edges) {
+    for (const e of b.edges) {
+      const dx = x - e.x,
+        dz = z - e.z
+      const a = clamp(dx * e.c + dz * e.s, 0, e.len)
+      if ((dx - a * e.c) ** 2 + (dz - a * e.s) ** 2 > (pad + 0.1) ** 2) continue
+      const o = e.holes.find((o) => Math.abs(a - o.along) < o.w / 2 - pad)
+      if (
+        !o ||
+        !state[o.key] ||
+        h > 2.29 ||
+        (o.kind === 'window' && h < (ray ? 0.88 : 0.6)) ||
+        (ray && h < 0)
+      )
+        return true
+    }
+  } else {
+    if (Math.abs(u) > W - pad - 0.09) return true
+    if (Math.abs(v) > D - pad - 0.09) {
+      const i = Math.round(u / (b.w * 0.31))
+      if (Math.abs(i) > 1 || Math.abs(u - i * b.w * 0.31) > (i ? 0.775 : 0.875) - pad) return true
+      const id = b.id + '_' + Math.sign(v) + '_' + i
+      return !state[id] || h > 2.29 || (i !== 0 && (ray ? h < 0.88 : h < 0.6)) || (ray && h < 0)
+    }
   }
   if (ray && (h < 0 || (h > 3 && h % 3.25 < 0.16))) return true
   for (const [a, c, w, d, high] of furniture(b)) {

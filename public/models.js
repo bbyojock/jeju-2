@@ -1,3 +1,5 @@
+import { operator, dressed, outfit } from './operator.js'
+export { dressed }
 import * as T from './three.js'
 const v = (...a) => new T.Vector3(...a)
 const material = (color, roughness = 0.72, metalness = 0.05, map = null) =>
@@ -11,24 +13,13 @@ function canvasTexture(draw, w = 256, h = 256) {
   t.colorSpace = T.SRGBColorSpace
   return t
 }
-const camo = canvasTexture((ctx) => {
-  ctx.fillStyle = '#66664c'
-  ctx.fillRect(0, 0, 256, 256)
-  for (let i = 0; i < 860; i++) {
-    ctx.fillStyle = ['#423e32', '#353b31', '#797660', '#4b523d', '#8f886b', '#535241'][i % 6]
-    let x = (Math.random() * 64) | 0,
-      y = (Math.random() * 64) | 0
-    for (let j = 0; j < 7; j++) {
-      ctx.fillRect(x * 4, y * 4, 8, 8)
-      x += Math.round(Math.random() * 4 - 2)
-      y += Math.round(Math.random() * 3 - 1.5)
-    }
-  }
-  for (let i = 0; i < 256; i += 2) {
-    ctx.fillStyle = '#0002'
-    ctx.fillRect(i, 0, 1, 256)
-    ctx.fillRect(0, i, 256, 1)
-  }
+const camo = outfit.clone()
+camo.colorSpace = T.SRGBColorSpace
+camo.repeat.set(0.48, 0.48)
+camo.offset.set(0.008, 0.51)
+camo.anisotropy = 4
+dressed.then(() => {
+  camo.needsUpdate = true
 })
 const flag = canvasTexture(
   (c) => {
@@ -47,7 +38,15 @@ const flag = canvasTexture(
     }
     c.fillStyle = '#18191b'
     for (let k = 0; k < 2; k++) {
-      for (let s of [-1, 1]) for (let i = 0; i < 3; i++) c.fillRect(s * (74 + i * 10), -21, 6, 42)
+      for (let s of [-1, 1])
+        for (let i = 0; i < 3; i++) {
+          const x = s * (74 + i * 10) - 3
+          const broken = k === 0 ? s === 1 : s === 1 ? i !== 1 : i === 1
+          if (broken) {
+            c.fillRect(x, -21, 6, 19)
+            c.fillRect(x, 2, 6, 19)
+          } else c.fillRect(x, -21, 6, 42)
+        }
       c.rotate(-1.1)
     }
   },
@@ -145,161 +144,9 @@ function tube(g, m, a, b, r, R = r, n = 16) {
   o.quaternion.setFromUnitVectors(v(0, 1, 0), dir.normalize())
   return o
 }
+let armory
 export function soldier() {
-  const root = new T.Group(),
-    body = group(root, 0, 0.93, 0)
-  const legs = [],
-    elbows = [],
-    knee = []
-  const canopy = group(root, 0, 4.8, 0)
-  const wing = part(canopy, new T.SphereGeometry(1, 28, 12, 0, 6.283, 0, 1.63), web, 0, 0, 0)
-  wing.scale.set(3.38, 1.31, 2.45)
-  for (let i = 0; i < 10; i++) {
-    const a = i * 0.6283,
-      x = Math.cos(a),
-      z = Math.sin(a)
-    tube(canopy, strap, [x * 0.25, -3.43, z * 0.16], [x * 3.3, 0, z * 2.42], 0.009)
-  }
-  for (let s of [-1, 1]) {
-    const l = group(body, s * 0.108, 0, 0)
-    legs.push(l)
-    tube(l, cloth, [0, 0, 0], [0, -0.42, 0.014], 0.11, 0.092)
-    const shin = group(l, 0, -0.42, 0.014)
-    knee.push(shin)
-    tube(shin, cloth, [0, 0, 0], [0, -0.35, 0.026], 0.093, 0.07)
-    for (let j = 0; j < 4; j++)
-      oval(shin, cloth, 0, -0.07 - j * 0.065, 0.018, 0.091 - j * 0.004, 0.05, 0.099 - j * 0.004)
-    box(l, web, 0, -0.43, -0.06, 0.153, 0.18, 0.09, 0.035)
-    box(shin, rubber, 0, -0.395, -0.03, 0.165, 0.218, 0.29, 0.04)
-    box(l, cloth, s * 0.09, -0.2, 0, 0.075, 0.2, 0.16, 0.025)
-    oval(body, cloth, s * 0.232, 0.437, 0, 0.114, 0.156, 0.13)
-    const upper = tube(body, cloth, [0, 0, 0], [0, 1, 0], 0.097, 0.079)
-    const fore = tube(body, cloth, [0, 0, 0], [0, 1, 0], 0.081, 0.056)
-    const palm = oval(body, glove, 0, 0, 0, 0.058, 0.068, 0.068)
-    const joint = oval(body, web, 0, 0, 0, 0.082, 0.083, 0.086)
-    elbows.push({ upper, fore, palm, joint, s })
-    box(body, patch, s * 0.34, 0.441, 0, 0.012, 0.09, 0.135)
-  }
-  box(body, cloth, 0, 0.24, 0, 0.42, 0.62, 0.31, 0.09)
-  box(body, web, 0, 0.321, -0.012, 0.44, 0.49, 0.37, 0.06)
-  box(body, olive, 0, 0.316, 0.215, 0.38, 0.52, 0.196, 0.05)
-  box(body, web, 0, 0.29, 0.322, 0.31, 0.3, 0.044, 0.02)
-  for (let i = -1; i <= 1; i++) {
-    box(body, olive, i * 0.127, 0.23, -0.21, 0.115, 0.19, 0.08, 0.015)
-    box(body, strap, 0, 0.3 + i * 0.08, 0.347, 0.302, 0.024, 0.009)
-  }
-  oval(body, strap, 0, 0.696, 0, 0.142, 0.187, 0.149)
-  oval(body, cloth, 0, 0.81, 0, 0.177, 0.129, 0.19)
-  box(body, rubber, 0, 0.73, -0.131, 0.267, 0.081, 0.056, 0.025)
-  box(body, web, 0, 0.845, -0.175, 0.06, 0.07, 0.03)
-  const held = group(body, 0.082, 0.404, -0.26),
-    carried = group(held)
-  box(carried, steel, 0, 0, 0, 0.074, 0.104, 0.56, 0.012)
-  box(carried, gunmetal, 0, -0.117, -0.11, 0.05, 0.172, 0.078, 0.009)
-  tube(carried, steel, [0, 0.021, -0.28], [0, 0.021, -0.68], 0.021)
-  box(carried, steel, 0, 0.085, 0, 0.052, 0.071, 0.076, 0.008)
-  const blade = group(held)
-  tube(blade, rubber, [0, -0.128, 0.031], [0, 0.01, 0.031], 0.021)
-  box(blade, steel, 0, 0.03, -0.079, 0.005, 0.037, 0.235)
-  oval(body, cloth, 0, 0.611, 0.041, 0.117, 0.144, 0.113)
-  box(body, strap, 0, 0.756, -0.139, 0.246, 0.076, 0.039, 0.014)
-  for (const s of [-1, 1]) {
-    oval(body, rubber, s * 0.142, 0.718, 0, 0.046, 0.086, 0.079)
-    box(body, web, s * 0.137, 0.466, -0.186, 0.069, 0.225, 0.044, 0.01)
-    for (let j = 0; j < 6; j++) box(body, strap, s * 0.148, 0.27 + j * 0.039, 0.35, 0.035, 0.021, 0.026)
-  }
-  function link(obj, a, b) {
-    const d = b.clone().sub(a)
-    obj.position.copy(a).lerp(b, 0.5)
-    obj.scale.y = d.length()
-    obj.quaternion.setFromUnitVectors(v(0, 1, 0), d.normalize())
-  }
-  const flash = oval(
-    body,
-    new T.MeshBasicMaterial({ color: 0xffbe63 }),
-    0.046,
-    0.43,
-    -1,
-    0.092,
-    0.088,
-    0.17
-  )
-  root.traverse((o) => {
-    if (o.isMesh) o.castShadow = true
-  })
-  return {
-    root,
-    pose(p, t, f, death = 0) {
-      const down = Math.min(1, death * 2.35),
-        cycle = t * (p.run ? 13 : 9),
-        pr = p.prone
-      canopy.visible = !!p.drop
-      held.visible = !p.car && !p.drop
-      carried.visible = p.gun !== 8
-      blade.visible = p.gun === 8
-      body.position.y = p.car
-        ? 0
-        : down
-          ? 0.93 - 0.72 * down
-          : pr
-            ? 0.245
-            : p.low
-              ? 0.66
-              : 0.93 + Math.abs(Math.sin(cycle)) * (p.moving ? 0.04 : 0.005)
-      body.rotation.x = p.car ? -0.06 : pr ? -1.33 : p.low ? -0.28 : p.run ? -0.2 : 0
-      body.rotation.z = down * 1.56
-      const reload = p.action ? Math.sin(p.wait * 2) : 0
-      const ready = p.ads ? 0.078 : p.run ? -0.116 : 0
-      held.position.set(0.083, 0.414 + ready, -0.214)
-      held.rotation.x = p.pitch * 0.63 - reload * 0.64
-      held.rotation.y = p.run ? 0.48 : 0
-      carried.scale.z = p.gun === 3 ? 0.43 : p.gun === 4 ? 1.13 : p.gun === 8 ? 0.29 : 1
-      held.updateMatrix()
-      for (const { upper, fore, palm, joint, s } of elbows) {
-        const a = v(s * 0.214, 0.46, 0)
-        const b = p.car
-          ? v(s * 0.145, 0.32, -0.356)
-          : p.drop
-            ? v(s * 0.32, 0.94, -0.08)
-            : v(0, -0.045, s > 0 ? 0.031 : -0.289 * carried.scale.z + reload * 0.23).applyMatrix4(
-                held.matrix
-              )
-        const axis = b.clone().sub(a),
-          length = axis.length()
-        axis.normalize()
-        const pole = v(s * 0.73, -1, 0.22)
-        pole.addScaledVector(axis, -axis.dot(pole)).normalize()
-        const e = a
-          .clone()
-          .lerp(b, 0.5)
-          .addScaledVector(pole, Math.sqrt(Math.max(0.003, 0.312 ** 2 - (length / 2) ** 2)))
-        link(upper, a, e)
-        link(fore, e, b)
-        joint.position.copy(e)
-        palm.position.copy(b)
-      }
-      legs.forEach((o, i) => {
-        const phase = cycle + i * Math.PI
-        const stride = p.moving ? Math.sin(phase) * (p.run ? 0.72 : 0.48) : 0
-        o.rotation.x = p.car
-          ? 1.4
-          : pr
-            ? 1.18 + stride * 0.26
-            : p.low
-              ? 1.17 + stride * 0.38
-              : stride + (p.vy > 1 ? 0.43 : 0)
-        knee[i].rotation.x = p.car
-          ? -1.49
-          : pr
-            ? -0.24
-            : p.low
-              ? -1.9
-              : -(p.moving ? 0.78 * Math.max(0, -Math.cos(phase)) : 0.06) - (p.vy > 1 ? 0.59 : 0)
-      })
-      root.rotation.y = -p.yaw
-      flash.visible = f
-    },
-  }
+  return operator(() => (armory ??= weapon(new T.Group()).guns), patch)
 }
 function arms(root) {
   const arm = group(root)
@@ -446,6 +293,7 @@ export function weapon(scene) {
   glow.position.set(0, 0.1, -0.44)
   return {
     root,
+    guns,
     pose(p, t, motion, ads, kick, look) {
       const side = p.gun === 3 || p.gun === 8
       const parts = guns[p.gun].userData

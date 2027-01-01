@@ -52,8 +52,8 @@ export const drones = [
   ['Fixed wing', 5, 42, 260, 1500],
 ].map(([name, span, speed, seconds, range], id) => ({ id, name, span, speed, seconds, range }))
 export const ports = [
-  { name: 'Seongsan Port', x: 79985, z: 14140, dir: -1, yaw: 0 },
-  { name: 'Cheonjin Port', x: 81582, z: 11962, dir: 1, yaw: Math.PI },
+  { name: 'Seongsan Port', pierStart: 0, x: 79985, z: 14140, dir: -1, yaw: 0 },
+  { name: 'Cheonjin Port', pierStart: 6, x: 81582, z: 11962, dir: 1, yaw: Math.PI },
 ]
 export const sailing = [
   [79892, 14046],

@@ -1,3 +1,4 @@
+import { cockpit, seatCover } from './cockpit.js'
 import * as T from './three.js'
 import { fleet, drones } from './catalog.js'
 import { dist } from './shared.js'
@@ -12,13 +13,13 @@ const dark = paint(0x151a1c),
   olive = paint(0x565740),
   red = paint(0xb6251b),
   white = paint(0xe5e6d9),
-  leather = paint(0x473e34)
+  leather = seatCover
 const glass = new T.MeshStandardMaterial({
   color: 0x426277,
   metalness: 0.36,
   roughness: 0.2,
   transparent: true,
-  opacity: 0.49,
+  opacity: 0.27,
   side: T.DoubleSide,
   depthWrite: false,
 })
@@ -62,6 +63,7 @@ function shell(group, mat, sections, roof = true) {
       )
     if (i)
       for (let k = 0; k < 6; k++) {
+        if (mat === glass && k === 5) continue
         if (roof === 'cab' && i === 18 && k === 2) continue
         if (!roof && (k === 2 || k === 5)) continue
         const a = i + k,
@@ -126,24 +128,24 @@ export function buildVehicle(id) {
     : f.air
       ? 1.87
       : enclosed
-        ? H * 0.72
+        ? H * 0.73 - 0.183
         : truck
           ? H * 0.46
           : Math.min(H - 0.79, H * 0.46)
   const cabZ = f.boat
-    ? -L * 0.14
+    ? -L * (tallBoat ? 0.14 : 0.074)
     : f.air
-      ? -L * 0.32
+      ? -L * 0.328
       : truck
         ? -L * 0.235
         : enclosed
           ? -L * 0.27
           : -L * 0.082
-  const gauges = []
+
   const cabW = f.air ? 0.58 : Math.min(0.77, W * 0.226)
   const seat = (i) =>
     new T.Vector3((i % 2 ? 1 : -1) * cabW, cabY, cabZ + Math.floor(i / 2) * (f.boat ? 0.98 : 0.81))
-  const steering = group(body, -cabW, cabY + 0.31, cabZ - 0.38)
+  const gauges = cockpit(f, body, cabW, cabY, cabZ, enclosed, { mesh, group, oval, drum })
   for (const s of [-1, 1]) {
     for (let k = 0; k < Math.ceil(f.seats / 2); k++) {
       mesh(body, leather, s * cabW, cabY - 0.16, cabZ + k * (f.boat ? 0.98 : 0.81), 0.47, 0.16, 0.46)
@@ -157,35 +159,19 @@ export function buildVehicle(id) {
         0.63,
         0.105
       ).rotation.x = 0.11
+      for (const side of [-1, 1])
+        oval(
+          body,
+          dark,
+          s * cabW + side * 0.213,
+          cabY + 0.077,
+          cabZ + 0.185 + k * (f.boat ? 0.98 : 0.81),
+          0.046,
+          0.29,
+          0.073
+        )
       oval(body, dark, s * cabW, cabY + 0.47, cabZ + 0.25 + k * (f.boat ? 0.98 : 0.81), 0.155, 0.12, 0.064)
     }
-  }
-  mesh(body, dark, 0, cabY + 0.22, cabZ - 0.62, Math.min(W * 0.88, 2.2), 0.23, 0.36)
-  mesh(body, panel, -cabW, cabY + 0.32, cabZ - 0.421, 0.26, 0.084, 0.022)
-  const hoop = new T.TorusGeometry(0.17, 0.016, 7, 24)
-  mesh(steering, dark, 0, 0, 0, 1, 1, 1, hoop)
-  mesh(steering, dark, 0, 0, 0, 0.34, 0.041, 0.043)
-  mesh(steering, leather, 0, 0, 0.016, 0.113, 0.085, 0.062)
-  mesh(steering, dark, 0, -0.077, 0, 0.043, 0.15, 0.035)
-  mesh(body, dark, -cabW, cabY + 0.3, cabZ - 0.61, 0.52, 0.24, 0.17)
-  for (const side of [-1, 1]) {
-    const dash = group(body, -cabW + side * 0.091, cabY + 0.318, cabZ - 0.508)
-    drum(dash, chrome, 0, 0, 0, 0.079, 0.022).rotation.x = Math.PI / 2
-    drum(dash, dark, 0, 0, 0.012, 0.072, 0.017).rotation.x = Math.PI / 2
-    for (let k = -4; k <= 4; k++)
-      mesh(
-        dash,
-        white,
-        0.061 * Math.sin(k * 0.52),
-        0.061 * Math.cos(k * 0.52),
-        0.024,
-        0.004,
-        0.011,
-        0.003
-      ).rotation.z = -k * 0.52
-    const needle = group(dash, 0, 0, 0.025)
-    gauges.push(needle)
-    mesh(needle, red, 0, 0.029, 0, 0.006, 0.06, 0.004)
   }
   if (f.boat) {
     const board = S === 'landing',
@@ -493,12 +479,10 @@ export function buildVehicle(id) {
     pose(v, t, own) {
       root.position.set(v.x, v.y, v.z)
       root.rotation.y = -v.yaw
-      gauges.forEach(
-        (g, i) => (g.rotation.z = 2.07 - 4.14 * Math.min(1, (Math.abs(v.speed) / f.speed) * (i ? 1 : 1.25)))
-      )
+      gauges(v, own)
       body.rotation.x = v.tilt + Math.sin(v.travel * 2) * Math.min(0.018, Math.abs(v.speed) * 0.001)
       body.rotation.z = v.roll
-      steering.rotation.z = -v.steer * 1.78
+
       for (const w of tires) {
         w.spin.rotation.x = -v.travel / w.r
         if (w.steer) w.pivot.rotation.y = -v.steer * 0.46

@@ -21,7 +21,7 @@ export async function assets() {
       'satellite',
       'dusk',
       'plants',
-      'house',
+      'facades',
       'grass_ground',
       'rock',
       'asphalt_02',
@@ -30,12 +30,10 @@ export async function assets() {
       'aerial_grass_rock',
       'concrete_wall_004',
     ].map(async (n) => {
-      let t = (tex[n] = await loader.loadAsync(
-        '/' + n + (['plants', 'house'].includes(n) ? '.png' : '.jpg')
-      ))
+      let t = (tex[n] = await loader.loadAsync('/' + n + (n === 'plants' ? '.png' : '.jpg')))
       t.wrapS = t.wrapT = T.RepeatWrapping
       t.colorSpace = T.SRGBColorSpace
-      t.anisotropy = 1
+      t.anisotropy = 4
     }),
   ])
 }
@@ -113,7 +111,7 @@ function landscape() {
    base=mix(base,texture2D(paving,coord/3.).rgb*.6,smoothstep(2.7,3.,kind)*(1.-smoothstep(3.,3.4,kind)));
    vec3 stoneCol=texture2D(stone,(coord+vPos.y*.6)/5.).rgb;
    base=mix(base,texture2D(sand,coord/4.).rgb,1.-smoothstep(3.6,5.2,alt));
-   base=mix(base,texture2D(paving,coord/4.).rgb*.88,1.-smoothstep(36.,46.,apron));
+   base=mix(base,texture2D(paving,coord/5.7).rgb*1.34,1.-smoothstep(36.,46.,apron));
    float facets=texture2D(stone,vec2((coord.x+coord.y)/53.,vPos.y/135.)).r;
    vec3 basalt=stoneCol*(.5+facets*4.8)*vec3(1.03,.93,.82);
    base=mix(base,basalt,1.-smoothstep(.69,.942,vNorm.y+n*.044+facets*.17));
@@ -193,6 +191,14 @@ class Batch {
     this.c = []
     this.uv = []
     this.idx = []
+  }
+  tri(a, b, c, color) {
+    const i = this.p.length / 3
+    this.p.push(...a, ...b, ...c)
+    this.idx.push(i, i + 1, i + 2)
+    this.uv.push(0, 0, 1, 0, 0.5, 1)
+    const col = new T.Color(color)
+    for (let j = 0; j < 3; j++) this.c.push(col.r, col.g, col.b)
   }
   quad(a, b, c, d, color = 0xffffff, u = 1, v = 1, u0 = 0, v0 = 0) {
     const i = this.p.length / 3
@@ -297,66 +303,174 @@ function signage() {
   return t
 }
 function building(b, wall, solid, rng, signs, parts, near) {
-  const { x, y, z, w, d, h, levels, angle, c, s } = b
-  if (b.access && near) interior(b, parts, true)
-  const col = [0xfff9e8, 0xcbc5b7, 0xe2e0d9, 0xb6c4c3, 0xe0d1ba][Math.floor(rng() * 5)]
-  const roof = [0x33434a, 0x47645e, 0x416878, 0x974c32, 0x57696b][Math.floor(rng() * 5)]
-  for (let j = 0; j < 4; j++) {
-    const len = j % 2 ? d : w,
-      depth = j % 2 ? w : d
-    const a = angle - (Math.PI / 2) * j
-    const p = (u, v) => [
-      x + Math.cos(a) * u - (Math.sin(a) * depth) / 2,
-      y + v,
-      z + Math.sin(a) * u + (Math.cos(a) * depth) / 2,
-    ]
-    if (len >= 7 && j % 2 === 0 && ((x + z) % 3 === 0 || x === 80070)) {
-      const k = (x + z) % 7,
-        half = Math.min(len * 0.42, 3.3)
-      const front = (u, v) => {
-        const q = p(u, v)
-        q[0] -= Math.sin(a) * 0.155
-        q[2] += Math.cos(a) * 0.155
-        return q
+  const { x, y, z, w, d, h, levels, angle, c, s, meta } = b
+  const open = b.access && near
+  const tint = [0xfff9e8, 0xded9d0, 0xf7efe4, 0xd5e2df, 0xeadbc3][Math.floor(rng() * 5)]
+  const roof = [0x434d51, 0x48675c, 0x436683, 0x864837, 0x676867][Math.floor(rng() * 5)]
+  const tile =
+    { brick: 1, concrete: 3, stone: 2 }[meta?.material] ??
+    (levels > 4 ? 3 : meta?.type === 'industrial' ? 0 : (x + z) % 4)
+  const u0 = (tile % 2) * 0.5 + 0.003,
+    v0 = tile >= 2 ? 0.003 : 0.503
+  const pitched =
+    !b.edges &&
+    (meta?.roof
+      ? ['gabled', 'hipped', 'half-hipped'].includes(meta.roof)
+      : levels <= 2 && w < 23 && d < 16 && x % 3 === 1)
+  const sides =
+    b.edges ||
+    Array.from({ length: 4 }, (_, j) => {
+      const len = j % 2 ? d : w,
+        depth = j % 2 ? w : d,
+        a = angle - (j * Math.PI) / 2,
+        C = Math.cos(a),
+        S = Math.sin(a)
+      return {
+        len,
+        angle: a,
+        c: C,
+        s: S,
+        x: x - (S * depth + C * len) / 2,
+        z: z + (C * depth - S * len) / 2,
       }
-      const [X, Y, Z] = p(0, 3.04)
-      solid.box(X, Y - 0.47, Z, half * 2 + 0.12, 0.94, 0.25, a, 0x39403e)
+    })
+  if (open) interior(b, parts, true)
+  for (const [j, e] of sides.entries()) {
+    const { angle: a, len } = e
+    const p = (u, v, r = 0) => [e.x + u * e.c - r * e.s, y + v, e.z + u * e.s + r * e.c]
+    const box = (u, v, r, l, high, depth, color, batch = solid) =>
+      batch.box(...p(u, v, r), l, high, depth, a, color)
+    if (b.edges) {
+      box(len / 2, -3, 0, len, 3, 0.18, 0x777675)
+      if (open) {
+        let start = 0
+        for (const o of e.holes) {
+          const sill = o.kind === 'window' ? 0.88 : 0,
+            left = o.along - o.w / 2
+          box((left + start) / 2, 0, 0, left - start, 3.25, 0.2, tint, parts.walls)
+          if (sill) box(o.along, 0, 0, o.w, sill, 0.2, tint, parts.walls)
+          box(o.along, 2.29, 0, o.w, 0.96, 0.2, tint, parts.walls)
+          for (const sign of [-1, 1])
+            box(o.along + (sign * o.w) / 2, sill, 0, 0.07, 2.32 - sill, 0.28, 0x434a4b)
+          box(o.along, 2.28, 0, o.w + 0.14, 0.09, 0.29, 0x363f41)
+          box(o.along, sill - 0.04, 0, o.w + 0.15, 0.075, 0.34, 0x9d9a90)
+          parts.doors.push({
+            key: o.key,
+            x: o.x,
+            y: y + sill,
+            z: o.z,
+            w: o.w,
+            h: 2.29 - sill,
+            angle: a,
+            window: !!sill,
+          })
+          start = left + o.w
+        }
+        box((start + len) / 2, 0, 0, len - start, 3.25, 0.2, tint, parts.walls)
+      }
+      box(len / 2, levels * 3.25, 0, len + 0.07, h - levels * 3.25, 0.29, roof)
+    }
+    if (len >= 7 && (b.edges ? e.holes.length : j % 2 === 0) && ((x + z) % 3 === 0 || x === 80070)) {
+      const k = (x + z) % 7,
+        half = Math.min(len * 0.42, 3.3),
+        m = len / 2
+      box(m, 2.57, 0.125, half * 2 + 0.12, 0.94, 0.23, 0x39403e)
       signs.quad(
-        front(-half, 2.62),
-        front(half, 2.62),
-        front(half, 3.46),
-        front(-half, 3.46),
+        p(m - half, 2.62, 0.246),
+        p(m + half, 2.62, 0.246),
+        p(m + half, 3.46, 0.246),
+        p(m - half, 3.46, 0.246),
         0xffffff,
         1,
         1 - k / 8 - 0.002,
         0,
         1 - (k + 1) / 8 + 0.002
       )
-      solid.box(X, Y - 0.53, Z, half * 2 + 0.16, 0.12, 1.15, a, roof)
+      box(m, 2.48, 0.33, half * 2 + 0.16, 0.12, 1.09, roof)
     }
-    for (let i = b.access && near ? 1 : 0; i < levels; i++) {
+    const bays = Math.min(near ? 30 : 16, Math.max(1, Math.round(len / 3.85)))
+    for (let i = open ? 1 : 0; i < levels; i++) {
       const bot = i * 3.25,
-        top = bot + 3.25,
-        L = len / 2
-      wall.quad(
-        p(-L, bot),
-        p(L, bot),
-        p(L, top),
-        p(-L, top),
-        col,
-        Math.max(1, Math.round(len / 6.4)),
-        i ? 0.996 : 0.496,
-        0,
-        i ? 0.504 : 0.004
-      )
+        top = bot + 3.25
+      if (len < 2.3) {
+        solid.quad(p(0, bot), p(len, bot), p(len, top), p(0, top), tint)
+        continue
+      }
+      for (let n = 0; n < bays; n++) {
+        const l = (n * len) / bays,
+          r = ((n + 1) * len) / bays
+        wall.quad(p(l, bot), p(r, bot), p(r, top), p(l, top), tint, u0 + 0.494, v0 + 0.494, u0, v0)
+        if (near && i < 5) {
+          box((l + r) / 2, bot + 0.78, 0.065, (r - l) * 0.79, 0.08, 0.19, 0xa6a598)
+          if (i === 1 && n === 0 && len > 6) {
+            box(r - 0.57, bot + 0.14, 0.24, 0.88, 0.52, 0.34, 0xd0cfc4)
+            for (let k = 0; k < 6; k++)
+              box(r - 0.57, bot + 0.22 + k * 0.06, 0.413, 0.7, 0.028, 0.016, 0x505758)
+          }
+        }
+      }
+      if (near) box(len / 2, top - 0.1, 0.015, len, 0.12, 0.1, 0xb1ada2)
+    }
+    if (near && len > 4.2) {
+      box(0.19, 0, 0.14, 0.094, h, 0.094, 0x686963)
+      for (let i = 0; i < Math.min(levels, 6); i++)
+        box(0.19, i * 3.25 + 0.44, 0.14, 0.127, 0.048, 0.15, 0x444744)
     }
   }
-  if (!near || !b.access) solid.box(x, y - 3, z, w + 0.02, 3.08, d + 0.02, angle, 0x696967)
-  solid.box(x, y + h - 0.35, z, w + 0.48, 0.36, d + 0.48, angle, roof)
-  if (w > 7 && d > 6) {
-    solid.box(x, y + h, z, 3.5, 2.1, 2.6, angle, col)
+  if (b.edges) {
+    const outline = b.edges.map((e) => new T.Vector2(e.x - x, e.z - z))
+    const slab = (v, color, cut = false) => {
+      const holes = cut
+        ? [
+            [-1, -1],
+            [-1, 1],
+            [1, 1],
+            [1, -1],
+          ].map(([i, j]) => {
+            const u = (i * b.run) / 2,
+              r = b.stair + j * 0.83
+            return new T.Vector2(c * u - s * r, s * u + c * r)
+          })
+        : []
+      const faces = T.ShapeUtils.triangulateShape(outline, cut ? [holes] : [])
+      const pts = outline.concat(holes).map((q) => [q.x + x, y + v, q.y + z])
+      for (const [a, b, c] of faces) solid.tri(pts[c], pts[b], pts[a], color)
+    }
+    slab(h, roof)
+    if (open) {
+      slab(0.026, 0xa69883)
+      for (let k = 1; k <= b.floors; k++) slab(k * 3.25 - 0.035, 0xc8bcab, k < b.floors)
+    }
+    return
+  }
+  if (!open) solid.box(x, y - 3, z, w + 0.02, 3.08, d + 0.02, angle, 0x696967)
+  solid.box(x, y + levels * 3.25, z, w + 0.48, h - levels * 3.25 + 0.01, d + 0.48, angle, roof)
+  if (pitched) {
+    const rise = Math.min(2.6, d * 0.21)
+    const r = (i, j) => [
+      x + c * i * (w / 2 + 0.23) - s * j * (d / 2 + 0.23),
+      y + h + (j ? 0.02 : rise),
+      z + s * i * (w / 2 + 0.23) + c * j * (d / 2 + 0.23),
+    ]
+    for (const k of [-1, 1]) {
+      solid.tri(r(k, -1), r(k, 1), r(k, 0), tint)
+      solid.quad(r(-1, k), r(1, k), r(1, 0), r(-1, 0), roof)
+    }
+  } else if (w > 7 && d > 6) {
+    solid.box(x, y + h, z, 3.5, 2.1, 2.6, angle, tint)
     solid.box(x, y + h + 2.1, z, 3.8, 0.18, 2.9, angle, roof)
-    solid.box(x + c * 2.7, y + h, z + s * 2.7, 1.3, 1.5, 1.3, angle, 0x548798)
+    if (near)
+      for (const e of sides)
+        solid.box(
+          e.x + (e.c * e.len) / 2,
+          y + h,
+          e.z + (e.s * e.len) / 2,
+          e.len,
+          0.34,
+          0.17,
+          e.angle,
+          0x828079
+        )
   }
 }
 function road([t, x, z, u, v, w], roads, solid, lines) {
@@ -512,7 +626,7 @@ function materials() {
     walls: mat(tex.concrete_wall_004),
     signs: mat(signage()),
     ground: landscape(),
-    wall: mat(tex.house),
+    wall: mat(tex.facades),
     solid: mat(null),
     roads: mat(tex.asphalt_02),
     plants,
@@ -527,7 +641,7 @@ async function getCells(x, z) {
       if (!tiles.has(k))
         tiles.set(
           k,
-          fetch('/tiles/' + k)
+          fetch('/tiles/' + k + '?v=3')
             .then((r) => r.json())
             .catch(() => {
               tiles.delete(k)
@@ -841,8 +955,15 @@ export function world(scene, prefs) {
       if (dist(p, b) > 130) continue
       c.save()
       c.translate(b.x, b.z)
-      c.rotate(b.angle)
-      c.fillRect(-b.w / 2, -b.d / 2, b.w, b.d)
+      if (b.meta?.outline) {
+        c.beginPath()
+        for (const [x, z] of b.meta.outline) c.lineTo(x, z)
+        c.closePath()
+        c.fill()
+      } else {
+        c.rotate(b.angle)
+        c.fillRect(-b.w / 2, -b.d / 2, b.w, b.d)
+      }
       c.restore()
     }
     c.restore()

@@ -1,13 +1,14 @@
+import { cabinReady } from './cockpit.js'
 import { panel, context } from './field.js'
 import { fleet, drones, magazine } from './catalog.js'
 import { objects } from './mobility.js'
 import * as T from './three.js'
 import { world, assets } from './world.js'
-import { weapon, soldier } from './models.js'
+import { weapon, soldier, dressed } from './models.js'
 import { height, advance, guns, clamp, dist, eyes } from './shared.js'
 import { audio } from './sound.js'
 export async function prepare() {
-  await assets()
+  await Promise.all([assets(), dressed, cabinReady])
   return { create }
 }
 const lerp = (a, b, t) => a + (b - a) * t
@@ -64,6 +65,8 @@ export function create(canvas, hud, prefs, send, pause) {
     extras = objects(scene),
     field = panel(send, stopInput, focus)
   let vehicleView = false,
+    cabinPan = 0,
+    cabinTilt = -0.29,
     initialCar = null
   function resize() {
     cam.aspect = hands.aspect = innerWidth / innerHeight
@@ -124,6 +127,11 @@ export function create(canvas, hud, prefs, send, pause) {
   window.addEventListener('mousemove', (e) => {
     if (!active || !playing || !me?.hp || (!pointer && e.buttons === 0)) return
     const f = 0.002 * prefs.sensitivity * (1 - ads * 0.48)
+    if (vehicleView && me.car) {
+      cabinPan = clamp(cabinPan + e.movementX * f, -1.48, 1.48)
+      cabinTilt = clamp(cabinTilt - e.movementY * f, -1.07, 0.58)
+      return
+    }
     yaw += e.movementX * f
     pitch = clamp(pitch - e.movementY * f, -1.48, 1.48)
     look = clamp(look + e.movementX, -15, 15)
@@ -165,8 +173,11 @@ export function create(canvas, hud, prefs, send, pause) {
     if (e.repeat) return
     keys[e.code] = true
     if (k === 'Camera') {
-      if (me?.car) vehicleView = !vehicleView
-      else third = !third
+      if (me?.car) {
+        vehicleView = !vehicleView
+        cabinPan = 0
+        cabinTilt = -0.29
+      } else third = !third
     }
     if (k === 'Inventory' || (k === 'Transport' && room.mode === 5)) {
       field.show(k === 'Inventory' ? 'bag' : 'garage')
@@ -435,7 +446,7 @@ export function create(canvas, hud, prefs, send, pause) {
     $('#shade').style.opacity = clamp((hurtAt - t) * 2, 0, 1)
     const car = state.cars.find((v) => v.id === p.car)
     const action = context(state, p, car, room, key)
-    $('#context').style.top = car || p.uav ? '81%' : '66%'
+    $('#context').style.top = car || p.uav ? '14%' : third ? '33%' : '66%'
     if (me.hp && action && !p.action) $('#context').innerHTML = action
     $('#ammo').hidden = !!(car || p.uav || p.drop)
     $('#cross').hidden = !!car
@@ -444,7 +455,9 @@ export function create(canvas, hud, prefs, send, pause) {
       : car
         ? car.model === 28
           ? 'E DISEMBARK AT PORT   V VIEW'
-          : 'WASD DRIVE   SPACE BRAKE / LIFT   C DESCEND   L LIGHTS   V VIEW   E EXIT'
+          : fleet[car.model].air
+            ? 'WASD FLY   SPACE / C ALTITUDE   V VIEW   E EXIT'
+            : 'WASD DRIVE   SPACE BRAKE   L LIGHTS   V VIEW   E EXIT'
         : (free ? key('Transport') + ' VEHICLES    M MAP    G FLY' : 'F TAKE   P PING    H HEAL') +
           '    TAB PACK    E USE    B DRONE    ESC MENU'
     for (const o of state.signals) {
@@ -550,9 +563,21 @@ export function create(canvas, hud, prefs, send, pause) {
     )
     cam.position.set(p.x, p.y + eyes(p) + bob, p.z)
     if (cameraBack) {
-      cam.translateZ(3.3)
-      cam.translateY(0.56)
-      cam.translateX(0.57)
+      const anchor = cam.position.clone()
+      cam.translateZ(p.prone ? 2.38 : p.low ? 1.94 : 2.12)
+      cam.translateY(p.prone ? 0.49 : 0.26)
+      cam.translateX(0.52)
+      if (!car && !p.uav && !p.drop) {
+        const sample = new T.Vector3()
+        for (let k = 1; k <= 14; k++) {
+          sample.lerpVectors(anchor, cam.position, k / 14)
+          if (environment.blocked(sample.x, sample.z)) {
+            cam.position.lerpVectors(anchor, cam.position, (k - 1) / 14)
+            if (k < 5) actors.get(p.id).root.visible = false
+            break
+          }
+        }
+      }
       cam.position.y = Math.max(cam.position.y, height(cam.position.x, cam.position.z) + 0.32)
     }
     if (car) {
@@ -560,17 +585,13 @@ export function create(canvas, hud, prefs, send, pause) {
         g = extras.get(car)
       if (vehicleView) {
         const viewPos = g.seat(p.seat)
-        viewPos.y += 0.636
-        if (
-          f.air ||
-          f.style === 'cargo' ||
-          f.style === 'ambulance' ||
-          ['apc', 'tracked', 'tank', 'engineer'].includes(f.style)
-        )
-          viewPos.z -= f.air ? 1.25 : f.length * 0.27
+        viewPos.y += 0.657
+        viewPos.z += 0.039
         g.body.localToWorld(viewPos)
         cam.position.copy(viewPos)
-        cam.rotation.set(clamp(p.pitch, -0.85, 0.85), -car.yaw, -car.roll, 'YXZ')
+        g.body.getWorldQuaternion(cam.quaternion)
+        cam.rotateY(-cabinPan)
+        cam.rotateX(cabinTilt)
       } else {
         cam.position.set(car.x, car.y + f.height * 0.95, car.z)
         cam.rotation.set(-0.258, -car.yaw + 0.23, 0, 'YXZ')

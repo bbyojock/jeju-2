@@ -49,8 +49,11 @@ export function height(x, z) {
     (heights[i + 3264] * (1 - a) + heights[i + 3265] * a) * b
   return h > 0 ? h : -1
 }
-export function structure([, x, z, w, d, angle, f]) {
-  const levels = f || (w * d > 440 ? 3 : 1) + ((x * 13 + z) % 2)
+export function structure([, x, z, w, d, angle, f, meta]) {
+  const levels =
+    f ||
+    (meta?.height > 2 ? clamp(Math.round(meta.height / 3.25), 1, 45) : 0) ||
+    (w * d > 440 ? 3 : 1) + ((x * 13 + z) % 2)
   return {
     x,
     z,
@@ -59,12 +62,25 @@ export function structure([, x, z, w, d, angle, f]) {
     angle,
     c: Math.cos(angle),
     s: Math.sin(angle),
-    h: 3.25 * levels + 0.35,
+    meta,
+    h: Math.max(levels * 3.25 + 0.35, Math.min(meta?.height || 0, levels * 3.25 + 3)),
     levels,
     y: height(x, z),
   }
 }
 export function inside(b, x, z, pad = 0.4) {
+  if (b.edges) {
+    if (Math.abs(x - b.x) > b.radius + pad || Math.abs(z - b.z) > b.radius + pad) return false
+    let inRing = false
+    for (const e of b.edges) {
+      const dx = x - e.x,
+        dz = z - e.z
+      if (e.z > z != e.endZ > z && dx < (dz * e.dx) / e.dz) inRing = !inRing
+      const u = clamp(dx * e.c + dz * e.s, 0, e.len)
+      if ((dx - u * e.c) ** 2 + (dz - u * e.s) ** 2 < pad * pad) return pad > 0
+    }
+    return inRing
+  }
   x -= b.x
   z -= b.z
   return Math.abs(x * b.c + z * b.s) < b.w / 2 + pad && Math.abs(z * b.c - x * b.s) < b.d / 2 + pad
